@@ -15,15 +15,17 @@ from telegram.ext import (
 
 TOKEN = os.environ["BOT_TOKEN"]
 
-# Inserire qui il proprio ID Telegram personale
 ADMIN_ID = 9001511030
-
 DB_FILE = "channels.json"
+
+# Username Telegram del proprietario
+OWNER_USERNAME = "hidden_hub_ita"
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
 )
+
 
 def load_channels():
     try:
@@ -32,35 +34,38 @@ def load_channels():
     except (FileNotFoundError, json.JSONDecodeError):
         return []
 
+
 def save_channels(channels):
     with open(DB_FILE, "w", encoding="utf-8") as file:
         json.dump(channels, file, ensure_ascii=False, indent=2)
+
 
 def is_admin(update):
     return update.effective_user.id == ADMIN_ID
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    channels = load_channels()
-
-    keyboard = []
-
-    for channel in channels:
-        keyboard.append([
+    keyboard = [
+        [
             InlineKeyboardButton(
-                channel["name"],
-                url=channel["link"]
+                "📂 TUTTI I CANALI",
+                callback_data="public_list"
             )
-        ])
-
-    if not keyboard:
-        await update.message.reply_text(
-            "Benvenuto!\n\nAl momento non ci sono canali disponibili."
-        )
-        return
+        ],
+        [
+            InlineKeyboardButton(
+                "🎁 INVIA CONTENUTI E RICEVI RICOMPENSE",
+                url=f"https://t.me/{OWNER_USERNAME}"
+            )
+        ]
+    ]
 
     await update.message.reply_text(
-        "Benvenuto!\n\nScegli il canale o gruppo che vuoi visitare:",
+        "👋 BENVENUTO!\n\n"
+        "Scegli cosa vuoi fare:\n\n"
+        "📂 Consulta tutti i canali e gruppi disponibili.\n\n"
+        "🎁 Vuoi ricevere una ricompensa? "
+        "Contattami direttamente e inviami i tuoi contenuti!",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
@@ -94,6 +99,31 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
 
+    if query.data == "public_list":
+        channels = load_channels()
+
+        if not channels:
+            await query.message.reply_text(
+                "Al momento non ci sono canali disponibili."
+            )
+            return
+
+        keyboard = []
+
+        for channel in channels:
+            keyboard.append([
+                InlineKeyboardButton(
+                    channel["name"],
+                    url=channel["link"]
+                )
+            ])
+
+        await query.message.reply_text(
+            "📂 ECCO TUTTI I CANALI E GRUPPI DISPONIBILI:",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        return
+
     if not is_admin(update):
         return
 
@@ -125,7 +155,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         channels = load_channels()
 
         if not channels:
-            await query.message.reply_text("Non ci sono elementi da eliminare.")
+            await query.message.reply_text(
+                "Non ci sono elementi da eliminare."
+            )
             return
 
         keyboard = []
