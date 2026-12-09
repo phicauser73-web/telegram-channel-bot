@@ -17,9 +17,17 @@ TOKEN = os.environ["BOT_TOKEN"]
 
 ADMIN_ID = 9001511030
 DB_FILE = "channels.json"
+WELCOME_FILE = "welcome.json"
 
-# Username Telegram del proprietario
 OWNER_USERNAME = "hidden_hub_ita"
+
+DEFAULT_WELCOME = (
+    "👋 BENVENUTO!\n\n"
+    "Scegli cosa vuoi fare:\n\n"
+    "📂 Consulta tutti i canali e gruppi disponibili.\n\n"
+    "🎁 Vuoi ricevere una ricompensa? "
+    "Contattami direttamente e inviami i tuoi contenuti!"
+)
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -40,12 +48,28 @@ def save_channels(channels):
         json.dump(channels, file, ensure_ascii=False, indent=2)
 
 
+def load_welcome():
+    try:
+        with open(WELCOME_FILE, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {
+            "text": DEFAULT_WELCOME,
+            "photo": None
+        }
+
+
+def save_welcome(data):
+    with open(WELCOME_FILE, "w", encoding="utf-8") as file:
+        json.dump(data, file, ensure_ascii=False, indent=2)
+
+
 def is_admin(update):
     return update.effective_user.id == ADMIN_ID
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
+def main_keyboard():
+    return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
                 "📂 TUTTI I CANALI",
@@ -58,16 +82,26 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 url=f"https://t.me/{OWNER_USERNAME}"
             )
         ]
-    ]
+    ])
 
-    await update.message.reply_text(
-        "👋 BENVENUTO!\n\n"
-        "Scegli cosa vuoi fare:\n\n"
-        "📂 Consulta tutti i canali e gruppi disponibili.\n\n"
-        "🎁 Vuoi ricevere una ricompensa? "
-        "Contattami direttamente e inviami i tuoi contenuti!",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    welcome = load_welcome()
+
+    text = welcome.get("text", DEFAULT_WELCOME)
+    photo = welcome.get("photo")
+
+    if photo:
+        await update.message.reply_photo(
+            photo=photo,
+            caption=text,
+            reply_markup=main_keyboard()
+        )
+    else:
+        await update.message.reply_text(
+            text,
+            reply_markup=main_keyboard()
+        )
 
 
 async def get_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -86,7 +120,8 @@ async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("➕ Aggiungi canale/gruppo", callback_data="add")],
         [InlineKeyboardButton("📋 Elenco canali/gruppi", callback_data="list")],
-        [InlineKeyboardButton("➖ Rimuovi canale/gruppo", callback_data="remove")]
+        [InlineKeyboardButton("➖ Rimuovi canale/gruppo", callback_data="remove")],
+        [InlineKeyboardButton("✏️ Modifica messaggio iniziale", callback_data="edit_welcome")]
     ]
 
     await update.message.reply_text(
@@ -127,7 +162,21 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         return
 
-    if query.data == "add":
+    if query.data == "edit_welcome":
+        context.user_data["action"] = "welcome"
+
+        await query.message.reply_text(
+            "✏️ MODIFICA MESSAGGIO INIZIALE\n\n"
+            "Puoi inviarmi:\n\n"
+            "📝 SOLO TESTO:\n"
+            "Il testo diventerà il nuovo messaggio di benvenuto.\n\n"
+            "🖼 FOTO CON DESCRIZIONE:\n"
+            "Invia un'immagine con una didascalia. "
+            "L'immagine e il testo saranno mostrati insieme.\n\n"
+            "⚠️ Se invii solo testo, l'eventuale immagine precedente verrà rimossa."
+        )
+
+    elif query.data == "add":
         context.user_data["action"] = "add"
 
         await query.message.reply_text(
@@ -188,51 +237,91 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
 
-async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def receive_content(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         return
 
-    if context.user_data.get("action") != "add":
-        return
+    action = context.user_data.get("action")
 
-    try:
-        name, link = update.message.text.split(",", 1)
+    if action == "welcome":
 
-        name = name.strip()
-        link = link.strip()
+        if update.message.photo:
+            photo = update.message.photo[-1].file_id
+            text = update.message.caption or "👋 BENVENUTO!"
 
-        if not name:
-            raise ValueError
+            save_welcome({
+                "text": text,
+                "photo": photo
+            })
 
-        if not (
-            link.startswith("https://t.me/")
-            or link.startswith("http://t.me/")
-        ):
-            raise ValueError
+            context.user_data["action"] = None
 
-        channels = load_channels()
+            await update.message.reply_text(
+                "✅ MESSAGGIO INIZIALE AGGIORNATO!\n\n"
+                "La nuova immagine e la sua descrizione verranno "
+                "mostrate a tutti gli utenti."
+            )
+            return
 
-        channels.append({
-            "name": name,
-            "link": link
-        })
+        if update.message.text:
+            text = update.message.text.strip()
 
-        save_channels(channels)
+            if not text:
+                await update.message.reply_text("Il testo non può essere vuoto.")
+                return
 
-        context.user_data["action"] = None
+            save_welcome({
+                "text": text,
+                "photo": None
+            })
 
-        await update.message.reply_text(
-            f"✅ CANALE AGGIUNTO!\n\n"
-            f"Nome: {name}\n"
-            f"Link: {link}"
-        )
+            context.user_data["action"] = None
 
-    except ValueError:
-        await update.message.reply_text(
-            "Formato non valido.\n\n"
-            "Usa questo formato:\n"
-            "Nome, https://t.me/tuocanale"
-        )
+            await update.message.reply_text(
+                "✅ MESSAGGIO INIZIALE AGGIORNATO!\n\n"
+                "Il nuovo testo verrà mostrato a tutti gli utenti."
+            )
+            return
+
+    elif action == "add" and update.message.text:
+        try:
+            name, link = update.message.text.split(",", 1)
+
+            name = name.strip()
+            link = link.strip()
+
+            if not name:
+                raise ValueError
+
+            if not (
+                link.startswith("https://t.me/")
+                or link.startswith("http://t.me/")
+            ):
+                raise ValueError
+
+            channels = load_channels()
+
+            channels.append({
+                "name": name,
+                "link": link
+            })
+
+            save_channels(channels)
+
+            context.user_data["action"] = None
+
+            await update.message.reply_text(
+                f"✅ CANALE AGGIUNTO!\n\n"
+                f"Nome: {name}\n"
+                f"Link: {link}"
+            )
+
+        except ValueError:
+            await update.message.reply_text(
+                "Formato non valido.\n\n"
+                "Usa questo formato:\n"
+                "Nome, https://t.me/tuocanale"
+            )
 
 
 def main():
@@ -246,8 +335,8 @@ def main():
 
     app.add_handler(
         MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            receive_text
+            (filters.TEXT | filters.PHOTO) & ~filters.COMMAND,
+            receive_content
         )
     )
 
