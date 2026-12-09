@@ -51,8 +51,25 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+
     if not is_admin(update):
+        await update.message.reply_text(
+            f"Accesso negato.\nIl tuo ID Telegram è: {user_id}\n"
+            f"ID autorizzato: {ADMIN_ID}"
+        )
         return
+
+    keyboard = [
+        [InlineKeyboardButton("➕ Aggiungi canale/gruppo", callback_data="add")],
+        [InlineKeyboardButton("📋 Elenco canali/gruppi", callback_data="list")],
+        [InlineKeyboardButton("➖ Rimuovi canale/gruppo", callback_data="remove")]
+    ]
+
+    await update.message.reply_text(
+        "Pannello amministratore:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
 
     keyboard = [
         [InlineKeyboardButton("➕ Aggiungi canale/gruppo", callback_data="add")],
