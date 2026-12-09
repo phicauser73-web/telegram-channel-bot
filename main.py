@@ -16,7 +16,7 @@ from telegram.ext import (
 TOKEN = os.environ["BOT_TOKEN"]
 
 # Inserire qui il proprio ID Telegram personale
-ADMIN_ID = 9260199123
+ADMIN_ID = 9001511030
 
 DB_FILE = "channels.json"
 
