@@ -2,37 +2,50 @@
 import os
 import json
 import logging
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
-    Application, CommandHandler, CallbackQueryHandler,
-    MessageHandler, ContextTypes, filters
+    Application,
+    CommandHandler,
+    CallbackQueryHandler,
+    MessageHandler,
+    ContextTypes,
+    filters
 )
 
 TOKEN = os.environ["BOT_TOKEN"]
+
+# Inserire qui il proprio ID Telegram personale
 ADMIN_ID = 9260199123
+
 DB_FILE = "channels.json"
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO
+)
 
 def load_channels():
     try:
-        with open(DB_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
+        with open(DB_FILE, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except (FileNotFoundError, json.JSONDecodeError):
         return []
 
 def save_channels(channels):
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(channels, f, ensure_ascii=False, indent=2)
+    with open(DB_FILE, "w", encoding="utf-8") as file:
+        json.dump(channels, file, ensure_ascii=False, indent=2)
 
 def is_admin(update):
     return update.effective_user.id == ADMIN_ID
 
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     channels = load_channels()
+
     keyboard = []
 
-    for i, channel in enumerate(channels):
+    for channel in channels:
         keyboard.append([
             InlineKeyboardButton(
                 channel["name"],
@@ -41,22 +54,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ])
 
     if not keyboard:
-        keyboard.append([
-            InlineKeyboardButton("Nessun canale disponibile", callback_data="none")
-        ])
+        await update.message.reply_text(
+            "Benvenuto!\n\nAl momento non ci sono canali disponibili."
+        )
+        return
 
     await update.message.reply_text(
-        "Benvenuto! Scegli un canale o gruppo:",
+        "Benvenuto!\n\nScegli il canale o gruppo che vuoi visitare:",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
-async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
 
+async def get_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        f"Il tuo ID Telegram personale è:\n{update.effective_user.id}"
+    )
+
+
+async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         await update.message.reply_text(
-            f"Accesso negato.\nIl tuo ID Telegram è: {user_id}\n"
-            f"ID autorizzato: {ADMIN_ID}"
+            "Non sei autorizzato ad accedere al pannello amministratore."
         )
         return
 
@@ -67,20 +85,10 @@ async def admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
 
     await update.message.reply_text(
-        "Pannello amministratore:",
+        "⚙️ PANNELLO AMMINISTRATORE",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
-    keyboard = [
-        [InlineKeyboardButton("➕ Aggiungi canale/gruppo", callback_data="add")],
-        [InlineKeyboardButton("📋 Elenco canali/gruppi", callback_data="list")],
-        [InlineKeyboardButton("➖ Rimuovi canale/gruppo", callback_data="remove")]
-    ]
-
-    await update.message.reply_text(
-        "Pannello amministratore:",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -91,87 +99,128 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if query.data == "add":
         context.user_data["action"] = "add"
+
         await query.message.reply_text(
-            "Invia il nome e il link separati da una virgola.\n"
-            "Esempio:\nGaming, https://t.me/mio_canale"
+            "➕ AGGIUNGI CANALE O GRUPPO\n\n"
+            "Scrivi nome e link separati da una virgola.\n\n"
+            "Esempio:\n"
+            "Gaming, https://t.me/mio_canale"
         )
 
     elif query.data == "list":
         channels = load_channels()
+
         if not channels:
-            await query.message.reply_text("Non ci sono canali salvati.")
-        else:
-            result = "\n".join(
-                f"{i+1}. {c['name']} - {c['link']}"
-                for i, c in enumerate(channels)
-            )
-            await query.message.reply_text(result)
+            await query.message.reply_text("Nessun canale presente.")
+            return
+
+        message = "📋 ELENCO CANALI E GRUPPI:\n\n"
+
+        for i, channel in enumerate(channels):
+            message += f"{i + 1}. {channel['name']}\n{channel['link']}\n\n"
+
+        await query.message.reply_text(message)
 
     elif query.data == "remove":
         channels = load_channels()
+
         if not channels:
-            await query.message.reply_text("Non ci sono elementi da rimuovere.")
+            await query.message.reply_text("Non ci sono elementi da eliminare.")
             return
 
-        keyboard = [
-            [InlineKeyboardButton(c["name"], callback_data=f"del_{i}")]
-            for i, c in enumerate(channels)
-        ]
+        keyboard = []
+
+        for i, channel in enumerate(channels):
+            keyboard.append([
+                InlineKeyboardButton(
+                    f"❌ {channel['name']}",
+                    callback_data=f"del_{i}"
+                )
+            ])
+
         await query.message.reply_text(
-            "Quale vuoi eliminare?",
+            "Quale elemento vuoi eliminare?",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
 
     elif query.data.startswith("del_"):
         index = int(query.data.split("_")[1])
         channels = load_channels()
+
         if 0 <= index < len(channels):
             removed = channels.pop(index)
             save_channels(channels)
+
             await query.message.reply_text(
-                f"Eliminato: {removed['name']}"
+                f"✅ Eliminato: {removed['name']}"
             )
+
 
 async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update):
         return
 
-    if context.user_data.get("action") == "add":
-        try:
-            name, link = update.message.text.split(",", 1)
-            name = name.strip()
-            link = link.strip()
+    if context.user_data.get("action") != "add":
+        return
 
-            if not name or not (
-                link.startswith("https://t.me/") or
-                link.startswith("http://t.me/")
-            ):
-                raise ValueError()
+    try:
+        name, link = update.message.text.split(",", 1)
 
-            channels = load_channels()
-            channels.append({"name": name, "link": link})
-            save_channels(channels)
+        name = name.strip()
+        link = link.strip()
 
-            context.user_data["action"] = None
-            await update.message.reply_text(
-                f"✅ Aggiunto: {name}"
-            )
-        except ValueError:
-            await update.message.reply_text(
-                "Formato non valido. Riprova:\n"
-                "Nome, https://t.me/link"
-            )
+        if not name:
+            raise ValueError
+
+        if not (
+            link.startswith("https://t.me/")
+            or link.startswith("http://t.me/")
+        ):
+            raise ValueError
+
+        channels = load_channels()
+
+        channels.append({
+            "name": name,
+            "link": link
+        })
+
+        save_channels(channels)
+
+        context.user_data["action"] = None
+
+        await update.message.reply_text(
+            f"✅ CANALE AGGIUNTO!\n\n"
+            f"Nome: {name}\n"
+            f"Link: {link}"
+        )
+
+    except ValueError:
+        await update.message.reply_text(
+            "Formato non valido.\n\n"
+            "Usa questo formato:\n"
+            "Nome, https://t.me/tuocanale"
+        )
+
 
 def main():
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("id", get_id))
     app.add_handler(CommandHandler("admin", admin))
+
     app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receive_text))
+
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            receive_text
+        )
+    )
 
     app.run_polling()
 
+
 if __name__ == "__main__":
     main()
-
